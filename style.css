@@ -19,11 +19,11 @@ button{background:none;border:0;padding:0;cursor:pointer;touch-action:manipulati
 @keyframes turn{from{translate:0 -60vh;rotate:-4deg;opacity:0}}
 #ink{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 body.typing #ink{pointer-events:none}
-body.drawing:not(.readonly):not(.zooming) #ink{cursor:crosshair}
+body.drawing:not(.zooming) #ink{cursor:crosshair}
 body.zooming #ink{cursor:grab}
 
 .field{position:absolute}
-body:not(.typing) .field,body.readonly .field{pointer-events:none}
+body:not(.typing) .field{pointer-events:none}
 .field input,.field div{position:absolute;inset:0;width:100%;height:100%;border:0;background:none;
   line-height:1.3;white-space:pre;-webkit-text-stroke:.7px}
 .field input{color:transparent;-webkit-text-fill-color:transparent;caret-color:var(--blue);outline:0;
@@ -31,7 +31,7 @@ body:not(.typing) .field,body.readonly .field{pointer-events:none}
 .field div{pointer-events:none;overflow:hidden;visibility:hidden}
 .field.on div{visibility:visible}
 .field.on{background:rgba(255,245,120,.35)}
-@media(hover:hover){body.typing:not(.readonly) .field:hover:not(.on){background:rgba(255,245,120,.2)}}
+@media(hover:hover){body.typing .field:hover:not(.on){background:rgba(255,245,120,.2)}}
 .k{color:var(--black)}.b{color:var(--blue)}.r{color:var(--red)}
 
 /* ---------- 按鈕 ---------- */
@@ -42,7 +42,7 @@ body:not(.typing) .field,body.readonly .field{pointer-events:none}
 #modeBtn{left:58px;top:1732px;width:325px;height:326px;border-radius:50%;background:url(assets/mode-type.webp) 0 0/100% 100%}
 .drawing #modeBtn{background-image:url(assets/mode-draw.webp)}
 .signing #modeBtn{cursor:default}
-.typing #tools,.readonly #tools,.readonly #colors,.readonly #modeBtn{display:none}
+.typing #tools{display:none}
 
 .size{top:1781px;width:83px;height:83px;border-radius:50%;border:3px solid #000;background:#fff}
 .size::after{content:'';position:absolute;inset:-28px -4px -16px}
@@ -90,7 +90,6 @@ body:not(.typing) .field,body.readonly .field{pointer-events:none}
 #days{display:grid;grid-template-columns:repeat(7,1fr);text-align:center}
 #days span{font-size:18px;padding:2px 0}
 #days button{position:relative;height:44px;font-size:23px;border-radius:50%;width:44px;justify-self:center}
-#days button:disabled{color:#a5a5a5;cursor:default}
 #days .has::after{content:'';position:absolute;left:50%;bottom:3px;width:7px;height:7px;border-radius:50%;background:var(--red);translate:-50%}
 #days .today{box-shadow:inset 0 0 0 3px #000}
 #days .here{background:#ffe95c}
@@ -102,6 +101,7 @@ body:not(.typing) .field,body.readonly .field{pointer-events:none}
 .sign .body{display:grid;justify-items:center;gap:8px;padding:12px 8px}
 .sign output{font-size:34px;letter-spacing:.08em;line-height:1.1;color:var(--blue);user-select:text;-webkit-user-select:text}
 .sign output:empty{display:none}
+.sign .renew{height:36px;padding:0 4px;border:0;font-size:18px;text-decoration:underline;text-underline-offset:4px}
 
 details p{font-size:19px;margin:6px 0}
 summary{cursor:pointer;min-height:36px}

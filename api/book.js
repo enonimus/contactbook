@@ -6,17 +6,18 @@
 //   d:{聯絡簿代碼}              有內容的日期(set)
 //   s:{聯絡簿代碼}:{日期}       那一天的筆畫(list,依照畫的順序)
 //   f:{聯絡簿代碼}:{日期}       那一天打的字(hash)
-//   g:{簽名代碼}                簽名代碼 -> 哪一本、哪一天、家長或老師(24:00 失效)
-//   h:{聯絡簿代碼}:{日期}:{身分} 當天已經產生過的簽名代碼
+//   c:{簽名代碼}                簽名代碼 -> 哪一本、家長或老師(一直有效)
+//   k:{聯絡簿代碼}:{身分}       這本聯絡簿的家長 / 老師簽名代碼
 import { randomInt } from 'node:crypto';
 
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // 去掉容易看錯的 I L O 0 1
 const BOOK = /^[A-HJKMNP-Z2-9]{12}$/;
 const SIGN = /^[A-HJKMNP-Z2-9]{6}$/;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const isDate = (d) => typeof d === 'string' && /^20\d{2}-\d{2}-\d{2}$/.test(d) // 2000 到 2099 年的真實日期
+  && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d;
 const FIELDS = new Set(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'm1', 'm2', 'm3', 'year', 'month', 'day', 'week', 'weather']);
 const MAX_STROKES = 6000;   // 一頁最多筆畫數
-const GRACE = 90 * 1000;    // 剛過 24:00 時,讓最後一筆還來得及存進去
+const GRACE = 90 * 1000;    // 剛過 24:00 時,讓簽名的最後一筆還來得及存進去
 
 const taipeiDate = (ms) => new Date(ms + 8 * 3600e3).toISOString().slice(0, 10);
 
@@ -76,10 +77,14 @@ function cleanField(f) {
 async function whoIs(req, body) {
   if (body.sign !== undefined) {
     if (!SIGN.test(body.sign)) throw new Fail(404, 'not-found');
-    const [g, tries] = await redis([['GET', 'g:' + body.sign], ['GET', ipKey(req)]]);
+    // g: 是舊版當天有效的代碼,更新網站那天還能繼續用
+    const [c, g, tries] = await redis([['GET', 'c:' + body.sign], ['GET', 'g:' + body.sign], ['GET', ipKey(req)]]);
     if (Number(tries) >= 30) throw new Fail(429, 'too-many');
-    if (!g) return wrongCode(req);
-    return JSON.parse(g); // { book, date, role }
+    if (!c && !g) return wrongCode(req);
+    const { book, role } = JSON.parse(c || g), now = Date.now(), day = taipeiDate(now);
+    // 只能簽「當天」;剛過 24:00 時,前一天的最後一筆還可以存
+    if (body.date !== undefined && body.date !== day && body.date !== taipeiDate(now - GRACE)) throw new Fail(409, 'day-over');
+    return { book, role, date: body.date || day };
   }
   if (!BOOK.test(body.book)) throw new Fail(400, 'bad-book');
   return { book: body.book, role: 'o' };
@@ -102,30 +107,32 @@ const actions = {
     return {};
   },
 
-  // 哪幾天有內容(給日曆畫記號)
+  // 哪幾天有內容(給日曆畫記號),還有目前的簽名代碼
   async days(req, body) {
     const me = await whoIs(req, body);
     if (me.role !== 'o') throw new Fail(403, 'not-allowed');
-    const [days] = await redis([['SMEMBERS', 'd:' + me.book]]);
-    return { days };
+    const [days, p, t] = await redis([['SMEMBERS', 'd:' + me.book], ['GET', `k:${me.book}:p`], ['GET', `k:${me.book}:t`]]);
+    return { days, codes: { p, t } };
   },
 
-  // 產生當天的簽名代碼
+  // 簽名代碼:每本聯絡簿家長、老師各一組,一直有效;renew = 換一組,舊的立刻失效
   async code(req, body) {
     const me = await whoIs(req, body);
     if (me.role !== 'o' || !['p', 't'].includes(body.role)) throw new Fail(403, 'not-allowed');
-    const now = Date.now(), date = taipeiDate(now);
-    const until = Math.ceil((Date.parse(date + 'T24:00:00+08:00') + GRACE - now) / 1000);
-    const slot = `h:${me.book}:${date}:${body.role}`;
-    for (let i = 0; i < 5; i++) {
+    const slot = `k:${me.book}:${body.role}`;
+    if (body.renew) {
       const [old] = await redis([['GET', slot]]);
-      if (old) return { code: old, date };
+      if (old) await redis([['DEL', 'c:' + old], ['DEL', slot]]);
+    }
+    for (let i = 0; i < 5; i++) {
+      const [have] = await redis([['GET', slot]]);
+      if (have) return { code: have };
       const code = Array.from({ length: 6 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
-      const [set] = await redis([['SET', 'g:' + code, JSON.stringify({ book: me.book, date, role: body.role }), 'EX', until, 'NX']]);
+      const [set] = await redis([['SET', 'c:' + code, JSON.stringify({ book: me.book, role: body.role }), 'NX']]);
       if (!set) continue;
-      const [mine] = await redis([['SET', slot, code, 'EX', until, 'NX']]);
-      if (mine) return { code, date };
-      await redis([['DEL', 'g:' + code]]);
+      const [mine] = await redis([['SET', slot, code, 'NX']]);
+      if (mine) return { code };
+      await redis([['DEL', 'c:' + code]]);
     }
     throw new Fail(500, 'try-again');
   },
@@ -134,14 +141,12 @@ const actions = {
   async page(req, body) {
     const me = await whoIs(req, body);
     const date = me.date || body.date;
-    if (!DATE.test(date)) throw new Fail(400, 'bad-date');
+    if (!isDate(date)) throw new Fail(400, 'bad-date');
     const strokes = body.strokes || [], fields = Object.entries(body.fields || {});
     const from = Number.isInteger(body.from) && body.from > 0 ? body.from : 0;
     const S = `s:${me.book}:${date}`, F = `f:${me.book}:${date}`;
 
     if (strokes.length || fields.length) {
-      const now = Date.now();
-      if (date !== taipeiDate(now) && date !== taipeiDate(now - GRACE)) throw new Fail(409, 'day-over');
       if (!Array.isArray(strokes) || strokes.length > 200) throw new Fail(400, 'bad-stroke');
       if (fields.length && me.role !== 'o') throw new Fail(403, 'not-allowed');
       if (fields.some(([k]) => !FIELDS.has(k))) throw new Fail(400, 'bad-field');

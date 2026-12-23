@@ -48,7 +48,7 @@ const store = {
     }
   },
 };
-let clock = 0; // 伺服器時間 - 這台裝置的時間
+let clock = Number(store.get('clock', 0)) || 0; // 伺服器時間 - 這台裝置的時間
 const now = () => Date.now() + clock;
 const today = () => new Date(now() + 8 * 3600e3).toISOString().slice(0, 10); // 台灣時間
 const parts = (d) => d.split('-').map(Number);
@@ -82,7 +82,6 @@ let view = null;   // { date, sign, role, key, page }
 let mode = 'type', color = 'b', size = 0, white = false, zooming = false;
 let cloud = 'wait'; // wait | ok | off
 const isToday = () => view.date === today();
-const canEdit = () => isToday();
 
 function pending(v, make) {
   if (!queue[v.key] && make) queue[v.key] = { date: v.date, ...(v.sign ? { sign: v.sign } : { book: v.book }), strokes: [], fields: {} };
@@ -243,9 +242,10 @@ function toSheet(e) {
   return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height];
 }
 canvas.addEventListener('pointerdown', (e) => {
-  if (zooming || mode !== 'draw' || !canEdit() || live || e.button) return;
+  if (zooming || mode !== 'draw' || live || e.button) return;
   e.preventDefault();
   try { canvas.setPointerCapture(e.pointerId); } catch {}
+  sheet.classList.remove('turn'); // 翻頁動畫還沒跑完就下筆:直接定位,線才不會歪
   const pt = toSheet(e);
   live = { id: e.pointerId, pts: [pt], s: { c: white ? 'w' : color, s: white ? WHITE_SIZE : size, by: view.role } };
   if (live.s.c === 'r' && (inBox(pt, SIGN_BOX.p) || inBox(pt, SIGN_BOX.t))) toast('簽名的地方不能用紅筆');
@@ -332,15 +332,15 @@ function tools() {
   const typing = mode === 'type';
   body.classList.toggle('typing', typing); body.classList.toggle('drawing', !typing);
   body.classList.toggle('zooming', zooming);
-  body.classList.toggle('readonly', !canEdit()); body.classList.toggle('signing', !!view.sign);
+  body.classList.toggle('signing', !!view.sign);
   $$('.color').forEach((b) => b.classList.toggle('on', b.dataset.color === color && (typing || !white)));
   $$('.size').forEach((b) => b.classList.toggle('on', !white && +b.dataset.size === size));
   $('#whiteBtn').classList.toggle('on', white); $('#zoomBtn').classList.toggle('on', zooming);
   $$('.color,.size,#whiteBtn,#zoomBtn').forEach((b) => b.setAttribute('aria-pressed', b.classList.contains('on')));
-  for (const k in inputs) inputs[k].input.disabled = !typing || !canEdit();
-  const [, m, d] = parts(view.date), old = !canEdit();
+  for (const k in inputs) inputs[k].input.disabled = !typing;
+  const [, m, d] = parts(view.date), old = !isToday(), who = view.role === 'p' ? '家長' : '老師';
   $('#banner').hidden = !view.sign && !old;
-  $('#banner span').textContent = view.sign ? `幫忙${view.role === 'p' ? '家長' : '老師'}簽名` : `${m}月${d}日 只能看`;
+  $('#banner span').textContent = view.sign ? '幫忙' + who + '簽名' : `${m}月${d}日這一頁`;
   $('#banner button').textContent = view.sign ? '簽好了' : '回到今天';
 }
 function setMode(m) {
@@ -378,14 +378,14 @@ async function api(action, data) {
   } catch { cloud = 'off'; throw Object.assign(new Error('offline'), { code: 'offline' }); }
   const out = await r.json().catch(() => null);
   if (!out || !out.now) { cloud = 'off'; throw Object.assign(new Error('offline'), { code: 'offline' }); }
-  clock = out.now - Date.now();
+  clock = out.now - Date.now(); store.set('clock', clock);
   cloud = ['no-database', 'database-error'].includes(out.error) ? 'off' : 'ok';
   if (out.error) throw Object.assign(new Error(out.error), { code: out.error });
   return out;
 }
 const WHY = {
   offline: '現在連不上雲端', 'no-database': '還沒接上雲端資料庫', 'database-error': '雲端資料庫沒有回應，請再試一次',
-  'not-found': '找不到這個代碼，可能打錯或已經過期', 'too-many': '試太多次了，請 10 分鐘後再試',
+  'not-found': '找不到這個代碼，可能打錯或已經換過了', 'too-many': '試太多次了，請 10 分鐘後再試',
 };
 const why = (e) => WHY[e.code] || '沒有成功，請再試一次';
 
@@ -435,7 +435,7 @@ async function doSync() {
     } catch (e) {
       if (['day-over', 'page-full', 'not-found', 'bad-stroke', 'bad-field', 'not-allowed'].includes(e.code)) {
         if (q) keepLocal(v, key, q);
-        if (v.sign && here && e.code === 'not-found') { if (view === v) leaveSign('簽名代碼已經過期了'); return; }
+        if (v.sign && here && e.code === 'not-found') { if (view === v) leaveSign('這組代碼已經不能用了'); return; }
         if (q) toast(e.code === 'page-full' ? '這一頁畫滿了，存不下了' : '有些內容沒傳到雲端，只留在這台裝置');
         continue;
       }
@@ -493,8 +493,10 @@ function tick() { // 每天 24:00(台灣時間)換新的一頁
   if (t === day) return;
   const before = day; day = t;
   if (!before) return;
-  if (view.sign) leaveSign('過 24:00 了，簽名代碼已失效');
-  else if (view.date === before) { openPage(t); toast('新的一天，新的一頁'); }
+  if (view.date === t) tools();
+  else if (view.sign || view.date === before) {
+    openPage(t, view.sign && { code: view.sign, role: view.role }); toast('新的一天，新的一頁');
+  }
   else tools();
   if ($('#menu').open) drawMenu();
 }
@@ -507,7 +509,7 @@ $('#menuBtn').onclick = () => {
   endStroke(); month = view.sign ? today().slice(0, 7) : view.date.slice(0, 7);
   drawMenu(); menu.showModal(); menu.scrollTop = 0; $('#closeMenu').focus({ preventScroll: true });
   const book = me.book;
-  ensureBook().then(() => api('days', { book })).then((o) => { if (book === me.book) cloudDays = o.days; }, () => {}).finally(() => menu.open && drawMenu());
+  ensureBook().then(() => api('days', { book })).then((o) => { if (book === me.book) { cloudDays = o.days; codes = o.codes; } }, () => {}).finally(() => menu.open && drawMenu());
 };
 $('#closeMenu').onclick = () => menu.close();
 menu.addEventListener('click', (e) => { if (e.target === menu) menu.close(); });
@@ -524,14 +526,13 @@ function savedDays() {
 function drawMenu() {
   const [y, m] = month.split('-').map(Number), t = today(), have = savedDays();
   $('#monthName').textContent = `${y - 1911}年${m}月`;
-  $('#nextMonth').disabled = month >= t.slice(0, 7);
-  $('#prevMonth').disabled = ![...have].some((d) => d.slice(0, 7) < month);
+  $('#prevMonth').disabled = month <= '2000-01'; $('#nextMonth').disabled = month >= '2099-12';
   const cells = [...'日一二三四五六'].map((x) => Object.assign(document.createElement('span'), { textContent: x }));
   const lead = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(), count = new Date(Date.UTC(y, m, 0)).getUTCDate();
   for (let i = 0; i < lead; i++) cells.push(document.createElement('span'));
   for (let d = 1; d <= count; d++) {
     const date = `${month}-${String(d).padStart(2, '0')}`, b = document.createElement('button');
-    b.type = 'button'; b.textContent = d; b.disabled = date !== t && !have.has(date);
+    b.type = 'button'; b.textContent = d;
     b.classList.toggle('has', have.has(date)); b.classList.toggle('today', date === t);
     b.classList.toggle('here', !view.sign && date === view.date);
     b.setAttribute('aria-label', `${m}月${d}日${date === t ? '，今天' : ''}${have.has(date) ? '，有紀錄' : ''}`);
@@ -541,9 +542,10 @@ function drawMenu() {
   $('#days').replaceChildren(...cells);
 
   $$('.sign').forEach((box) => {
-    const c = codes[box.dataset.role], ok = c && c.date === t && c.book === me.book;
-    box.querySelector('output').textContent = ok ? c.code : '';
-    box.querySelector('button').textContent = ok ? '傳送' : '產生代碼';
+    const code = codes[box.dataset.role], renew = box.querySelector('.renew');
+    box.querySelector('output').textContent = code || '';
+    box.querySelector('button').textContent = code ? '傳送' : '產生代碼';
+    renew.hidden = !code; renew.textContent = '換一組代碼'; delete renew.dataset.sure;
   });
   $('#bookCode').textContent = showCode(me.book);
   $('#otherBooks').replaceChildren(...me.others.map((b) => {
@@ -559,26 +561,34 @@ $('#nextMonth').onclick = () => moveMonth(1);
 async function copy(text, ok) {
   try { await navigator.clipboard.writeText(text); toast(ok); } catch { toast('沒辦法自動複製，請長按代碼'); }
 }
-// 找家長簽名 / 找老師簽名
+// 找家長簽名 / 找老師簽名:代碼一直有效,對方每次輸入都會到「當天」那一頁
 $$('.sign').forEach((box) => {
-  const role = box.dataset.role, who = role === 'p' ? '家長' : '老師', btn = box.querySelector('button');
-  btn.onclick = async () => {
-    const c = codes[role];
-    if (c && c.date === today() && c.book === me.book) {
-      const [, m, d] = parts(c.date);
-      const url = location.protocol.startsWith('http') ? `\n${location.origin}${location.pathname}#sign=${c.code}` : '';
-      const text = `請幫我在今天（${m}/${d}）的聯絡簿${who}簽名！\n代碼：${c.code}（今天 24:00 前有效）${url}`;
-      if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-      return copy(text, '已複製，貼給' + who + '吧');
-    }
-    btn.disabled = true;
+  const role = box.dataset.role, who = role === 'p' ? '家長' : '老師';
+  const btn = box.querySelector('button'), renew = box.querySelector('.renew');
+  const make = async (again) => {
+    const book = me.book;
+    btn.disabled = renew.disabled = true;
     try {
-      const book = me.book;
       await ensureBook();
-      codes[role] = { ...await api('code', { book, role }), book };
+      const out = await api('code', { book, role, renew: again });
+      if (book === me.book) codes[role] = out.code;
       fastUntil = Date.now() + 600e3; syncSoon(3000);
+      if (again) toast('換好了，舊的代碼不能用了');
     } catch (e) { toast(why(e)); }
-    btn.disabled = false; drawMenu();
+    btn.disabled = renew.disabled = false; drawMenu();
+  };
+  btn.onclick = async () => {
+    const code = codes[role];
+    if (!code) return make(false);
+    fastUntil = Date.now() + 600e3; syncSoon(3000);
+    const url = location.protocol.startsWith('http') ? `\n${location.origin}${location.pathname}#sign=${code}` : '';
+    const text = `請幫我在聯絡簿${who}簽名！\n代碼：${code}\n每天都用同一組代碼，打開就是當天那一頁。${url}`;
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    return copy(text, '已複製，貼給' + who + '吧');
+  };
+  renew.onclick = () => {
+    if (renew.dataset.sure) { delete renew.dataset.sure; return make(true); }
+    renew.dataset.sure = '1'; renew.textContent = '舊的會失效，確定？'; // 再按一次才會換
   };
 });
 
@@ -589,7 +599,6 @@ async function enterCode(raw) {
   try {
     if (code.length === 6) {
       const out = await api('page', { sign: code, from: 1e9 });
-      if (out.date !== today()) { toast(WHY['not-found']); return false; }
       if (syncing) await syncing;
       menu.close(); joinSign({ code, role: out.role, date: out.date });
     } else {
@@ -631,7 +640,7 @@ async function leaveSign(text, date) {
 async function start() {
   day = today();
   let s = null; try { s = JSON.parse(sessionStorage.getItem('cb:sign')); } catch {}
-  if (s && s.date === day) { mode = 'draw'; openPage(s.date, s); } else openPage(day);
+  if (s?.code) { mode = 'draw'; openPage(day, s); } else openPage(day);
   await fromLink();
 }
 async function fromLink() { // 從分享的連結打開:網址#sign=代碼
