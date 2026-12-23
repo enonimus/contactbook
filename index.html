@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-visual">
+<title>聯絡簿</title>
+<meta name="description" content="每天一頁的聯絡簿，可以打字、畫圖，也可以找家長和老師簽名。">
+<meta name="theme-color" content="#e9e9e9">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" href="assets/menu.webp">
+<link rel="preload" href="assets/font/00.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/font/font.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- 紙張:底圖 + 打字 + 塗鴉。座標和範例圖一樣是 1000 x 2164 -->
+<main id="sheet">
+  <canvas id="ink" width="2000" height="4328" aria-label="聯絡簿頁面"></canvas>
+  <div id="fields"></div>
+</main>
+
+<!-- 按鈕:不會跟著放大縮小 -->
+<div id="ui">
+  <div id="banner" hidden><span></span><button type="button"></button></div>
+  <button id="menuBtn" type="button" aria-label="選單"></button>
+  <button id="modeBtn" type="button" aria-label="切換打字或畫圖模式"></button>
+  <div id="tools">
+    <button class="size" data-size="0" type="button" aria-label="細筆"><i></i></button>
+    <button class="size" data-size="1" type="button" aria-label="中筆"><i></i></button>
+    <button class="size" data-size="2" type="button" aria-label="粗筆"><i></i></button>
+    <button id="whiteBtn" type="button" aria-label="立可白"></button>
+    <button id="zoomBtn" type="button" aria-label="放大縮小"></button>
+  </div>
+  <div id="colors">
+    <button class="color" data-color="k" type="button" aria-label="黑色"></button>
+    <button class="color" data-color="b" type="button" aria-label="藍色"></button>
+    <button class="color" data-color="r" type="button" aria-label="紅色"></button>
+  </div>
+</div>
+
+<!-- 手機鍵盤打開時,浮在鍵盤上方的顏色 -->
+<div id="keyColors" hidden>
+  <button class="color" data-color="k" type="button" aria-label="黑色"></button>
+  <button class="color" data-color="b" type="button" aria-label="藍色"></button>
+  <button class="color" data-color="r" type="button" aria-label="紅色"></button>
+</div>
+
+<dialog id="menu" aria-label="選單">
+  <div class="book">
+    <header>
+      <h2>選單</h2>
+      <button id="closeMenu" type="button" aria-label="關閉選單">✕</button>
+    </header>
+
+    <section id="calendar">
+      <div class="month">
+        <button id="prevMonth" type="button" aria-label="上個月">‹</button>
+        <strong id="monthName"></strong>
+        <button id="nextMonth" type="button" aria-label="下個月">›</button>
+      </div>
+      <div id="days"></div>
+    </section>
+
+    <section class="signs">
+      <div class="sign" data-role="p">
+        <h3>找家長簽名</h3>
+        <div class="body"><output></output><button type="button">產生代碼</button></div>
+      </div>
+      <div class="sign" data-role="t">
+        <h3>找老師簽名</h3>
+        <div class="body"><output></output><button type="button">產生代碼</button></div>
+      </div>
+    </section>
+
+    <section>
+      <form id="signForm">
+        <label for="signInput">幫別人簽名</label>
+        <div class="row">
+          <input id="signInput" placeholder="輸入代碼" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20">
+          <button type="submit">去簽名</button>
+        </div>
+      </form>
+    </section>
+
+    <section>
+      <details>
+        <summary>換手機或電腦</summary>
+        <p>這是整本聯絡簿的代碼，請抄下來。知道的人可以看和改整本，不要傳給別人。</p>
+        <button id="bookCode" type="button"></button>
+        <form id="bookForm">
+          <label for="bookInput">打開另一本聯絡簿</label>
+          <div class="row">
+            <input id="bookInput" placeholder="輸入聯絡簿代碼" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24">
+            <button type="submit">打開</button>
+          </div>
+        </form>
+        <div id="otherBooks"></div>
+      </details>
+    </section>
+    <p id="cloud"></p>
+  </div>
+</dialog>
+
+<div id="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>
