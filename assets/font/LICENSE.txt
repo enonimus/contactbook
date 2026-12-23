@@ -1,0 +1,6 @@
+字體:辰宇落雁體 2.0 細體(ChenYuluoyan-2.0-Thin)
+Copyright (c) 2022, Wang, Li-Yu & Liu, Wei-Chen. 王立宇、劉韋辰 版權所有。
+授權:SIL Open Font License, Version 1.1 — http://scripts.sil.org/OFL
+
+這個資料夾是由原始字體切分並轉成 woff2 的網頁版本,依授權規定改名為「Contact Book Hand」。
+This folder contains a modified (subsetted, WOFF2) version, renamed as the licence requires.
